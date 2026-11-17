@@ -8,6 +8,7 @@
   "description": "Configure and operate the light-client-verified Ethereum proxy",
   "author": "Logos Core Team",
   "main": "verified_proxy_ui_plugin",
+  "backend": "module",
   "icon": "src/icons/verified-proxy.png",
   "view": "qml/Main.qml",
   "dependencies": [

@@ -35,7 +35,13 @@ jobs:
         run: nix build -L .#lgx
 
   qml:
+    name: qml (design system ${{ matrix.ds }})
     environment: ${{ github.ref == 'refs/heads/master' && 'public-cache' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Basecamp master's, and Basecamp 0.4.0's, the oldest Basecamp the view supports.
+        ds: [basecamp-master, b632215a4d0574bbe98ce901d423709daf1de404]
     # `nix build` proves NOTHING about the QML: mkLogosQmlModule only copies
     # src/qml, so a green build is perfectly compatible with `import
     # Logos.Thmee` — and an unresolved import takes the whole view down at
@@ -45,14 +51,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Find the design-system and logos-nix revisions the builder pins
+      - name: Find the design-system revision and the logos-nix the builder pins
         id: ds
         shell: bash
         run: |
           set -euo pipefail
-          rev=$(jq -r '.nodes as $n | ($n[.root].inputs["logos-module-builder"]) as $b
-                       | $n[$n[$b].inputs["logos-design-system"]].locked.rev' flake.lock)
-          [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no design-system pin in flake.lock ($rev)"; exit 1; }
+          rev=${{ matrix.ds }}
+          if [ "$rev" = basecamp-master ]; then
+            rev=$(curl -fsSL https://raw.githubusercontent.com/logos-co/logos-basecamp/master/flake.lock \
+                  | jq -r '.nodes as $n | $n[$n[.root].inputs["logos-design-system"]].locked.rev')
+          fi
+          [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no design-system revision ($rev)"; exit 1; }
           echo "rev=$rev" >> "$GITHUB_OUTPUT"
           # Qt comes from the logos-nix the builder pins, as in the build; never the runner's nixpkgs.
           nix=$(jq -r '.nodes as $n | ($n[.root].inputs["logos-module-builder"]) as $b
@@ -63,7 +72,8 @@ jobs:
       # The design system is NOT a flake input: it is static-linked into the
       # host binary, so the plugin declares nothing. Its SOURCE tree is still
       # what qmllint needs to resolve Logos.* — checked out here rather than
-      # added to the lock for a lint's sake.
+      # added to the lock for a lint's sake, at the revision Basecamp master
+      # ships and at Basecamp 0.4.0's.
       - uses: actions/checkout@v4
         with:
           repository: logos-co/logos-design-system

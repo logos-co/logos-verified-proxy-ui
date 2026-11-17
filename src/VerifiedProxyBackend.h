@@ -2,7 +2,7 @@
 
 #include "logos_api.h"
 #include "logos_sdk.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
 #include "rep_VerifiedProxyBackend_source.h"
 
 #include <QJsonDocument>
@@ -22,7 +22,7 @@
 /// Everything here is a thin forward to the module. The one piece of real
 /// behaviour is the status poll: see onContextReady().
 class VerifiedProxyBackend : public VerifiedProxyBackendSimpleSource,
-                             public LogosUiPluginContext {
+                             public LogosModuleContext {
     Q_OBJECT
 public:
     explicit VerifiedProxyBackend(QObject* parent = nullptr);
