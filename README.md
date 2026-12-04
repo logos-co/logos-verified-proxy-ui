@@ -71,12 +71,13 @@ the URL then appears in the header and via `localEndpoint()`.
 ## Intents
 
 The app **provides** `evm.verified_routing.operate`, a hand-off: being brought
-here is the request, so it is answered at once. Through `intents_module` the
-backend answers it (`VerifiedProxyBackend::deliver`). Until 0.5 the view also
-answers it on Basecamp's QML intent path, which apps' views ask on:
-`eth_rpc_ui` does. `tests/intents.mjs` asks from another app's backend,
-`tests/fixtures/verified_routing_requester`, which `nix run .#ui-tests` installs
-beside this app.
+here is the request, so it is answered at once. Only the backend answers it,
+when `intents_module` delivers it (`VerifiedProxyBackend::deliver`). The view
+doesn't answer on Basecamp's QML intent path, so an app that asks from its view
+(`logos.request`) gets no answer: ask from your backend. CI fails if the view
+asks or answers an intent itself. `tests/intents.mjs` asks from another app's
+backend, `tests/fixtures/verified_routing_requester`, which `nix run .#ui-tests`
+installs beside this app.
 
 ## UI tests
 

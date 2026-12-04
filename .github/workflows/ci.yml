@@ -51,6 +51,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Gate 0 — the view neither asks nor answers an intent
+        # Intents go through the backend and intents_module (VerifiedProxyBackend::deliver),
+        # never Basecamp's QML path.
+        shell: bash
+        run: |
+          set -euo pipefail
+          pat='logos\.(request|respond)[[:space:]]*\(|onIntentRequested'
+          # Positive control first: a grep over a moved view passes by finding nothing.
+          printf 'logos.request("x", {})\nlogos.respond(id, true, ({}), "")\nfunction onIntentRequested(id) {}\n' > /tmp/bad.qml
+          [ "$(grep -cE "$pat" /tmp/bad.qml)" = 3 ] \
+            || { echo "::error::the tripwire no longer detects a QML intent"; exit 1; }
+          test -f src/qml/Main.qml
+          if grep -rnE --include='*.qml' --include='*.js' "$pat" src; then
+            echo "::error::the view asks or answers an intent above: do it in the backend, through intents_module."
+            exit 1
+          fi
+          echo "NO_QML_INTENTS"
+
       - name: Find the design-system revision and the logos-nix the builder pins
         id: ds
         shell: bash

@@ -339,8 +339,7 @@ void VerifiedProxyBackend::callRpc(QString method, QString paramsJson) {
 // ── intents_module ──────────────────────────────────────────────────────────
 
 // A hand-off: Basecamp has raised the app, and arriving is the whole request,
-// so it is answered at once. The view's Connections on `logos` does the same
-// for requesters still asking on Basecamp's QML path.
+// so it is answered at once. The view only logs who opened it.
 QString VerifiedProxyBackend::deliver(const QString& dispatch, const QString& intent,
                                       const QString&, const QString& requester) {
     if (intent != kOperateIntent || !m_logos) return QStringLiteral("{\"ok\":false}");
