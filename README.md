@@ -81,9 +81,11 @@ beside this app.
 ## UI tests
 
 `nix run .#ui-tests` runs `tests/*.mjs` in Basecamp: the backend loads as a core
-module (`backend-module.mjs`), and `evm.verified_routing.operate` goes through
-`intents_module` (`intents.mjs`). The `intent-provider` check builds the backend
-and checks that it takes `intents_module`'s deliveries:
+module (`backend-module.mjs`), `evm.verified_routing.operate` goes through
+`intents_module` (`intents.mjs`), and at a phone's width nothing on the page
+passes the view's edge, and every dropdown is a sheet (`narrow-width.mjs`). The
+`intent-provider` check builds the backend and checks that it takes
+`intents_module`'s deliveries:
 
 ```bash
 nix run .#ui-tests
