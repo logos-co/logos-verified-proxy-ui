@@ -23,6 +23,7 @@ import Logos.Icons
 // prefix case-insensitively and will refuse to resolve anything under it).
 Rectangle {
     id: root
+    objectName: "verifiedProxyRoot"
     implicitWidth: 900
     implicitHeight: 720
     color: Theme.palette.background
@@ -216,6 +217,10 @@ Rectangle {
     // waiting for the operator to press anything. `handoff: true` is what keeps them here
     // afterwards instead of bouncing them back to whoever asked.
     //
+    // This is Basecamp's QML path, which apps' views ask on (eth_rpc_ui does) until 0.5.
+    // Through intents_module, VerifiedProxyBackend::deliver answers instead and emits
+    // operateRequested.
+    //
     // Guarded like `d.backend` above: this view is also loaded by a bare `qml` runtime in
     // CI, where `logos` does not exist at all.
     Connections {
@@ -233,6 +238,7 @@ Rectangle {
         // every outcome — success from log(), failure from setError() — so
         // appending again here printed each one twice.
         function onLogLine(l)                 { logView.append(l) }
+        function onOperateRequested(requester) { logView.append("opened by " + requester) }
         function onNetworksJsonChanged()      { root.restoreConfig() }
         function onConfigJsonChanged()        { root.restoreConfig() }
         function onFinalizedRootFetched(ok, root, error) {

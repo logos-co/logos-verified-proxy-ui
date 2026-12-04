@@ -77,4 +77,7 @@ class VerifiedProxyBackend
     SIGNAL(callFinished(QString method, bool ok, QString result))
     SIGNAL(logLine(QString line))
     SIGNAL(finalizedRootFetched(bool ok, QString root, QString error))
+    // intents_module delivered evm.verified_routing.operate from `requester`
+    // (a module name); Basecamp has already raised the app.
+    SIGNAL(operateRequested(QString requester))
 }

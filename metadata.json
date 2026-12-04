@@ -15,6 +15,9 @@
     { "name": "verified_proxy_module", "version": "~0.2.0" },
     { "name": "beacon_api_module", "version": "~0.2.0" }
   ],
+  "interface_dependencies": [
+    { "name": "intents", "file": "contracts/intents.lidl", "input": "logos-intents-module" }
+  ],
   "provides": [
     { "intent": "evm.verified_routing.operate", "handoff": true }
   ],

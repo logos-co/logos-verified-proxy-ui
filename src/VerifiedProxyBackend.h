@@ -42,6 +42,11 @@ public:
     void fetchFinalizedRootFromModule(int chainId) override;
     void callRpc(QString method, QString paramsJson) override;
 
+    /// intents_module's delivery of evm.verified_routing.operate, a hand-off
+    /// answered on arrival. The generated glue lets no one else call it.
+    QString deliver(const QString& dispatch, const QString& intent,
+                    const QString& paramsJson, const QString& requester);
+
 protected:
     void onContextReady() override;
 

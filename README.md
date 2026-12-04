@@ -68,6 +68,28 @@ generally do not. Proof-free calls (`eth_blockNumber`, `eth_chainId`,
 Tick **serve on 127.0.0.1** to have the module expose its own JSON-RPC endpoint;
 the URL then appears in the header and via `localEndpoint()`.
 
+## Intents
+
+The app **provides** `evm.verified_routing.operate`, a hand-off: being brought
+here is the request, so it is answered at once. Through `intents_module` the
+backend answers it (`VerifiedProxyBackend::deliver`). Until 0.5 the view also
+answers it on Basecamp's QML intent path, which apps' views ask on:
+`eth_rpc_ui` does. `tests/intents.mjs` asks from another app's backend,
+`tests/fixtures/verified_routing_requester`, which `nix run .#ui-tests` installs
+beside this app.
+
+## UI tests
+
+`nix run .#ui-tests` runs `tests/*.mjs` in Basecamp: the backend loads as a core
+module (`backend-module.mjs`), and `evm.verified_routing.operate` goes through
+`intents_module` (`intents.mjs`). The `intent-provider` check builds the backend
+and checks that it takes `intents_module`'s deliveries:
+
+```bash
+nix run .#ui-tests
+nix build .#checks.aarch64-darwin.intent-provider
+```
+
 ## Pre-flight checks
 
 `nix build` proves nothing about the QML: the builder only copies `src/qml`, so
