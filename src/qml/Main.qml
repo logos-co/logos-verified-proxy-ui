@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Logos.Theme
 import Logos.Controls
 import Logos.Icons
+import Logos.Layouts
 
 // Management panel for verified_proxy_module: configure, start, stop, watch
 // state, and make a few verified calls.
@@ -23,6 +24,7 @@ import Logos.Icons
 // prefix case-insensitively and will refuse to resolve anything under it).
 Rectangle {
     id: root
+    objectName: "verifiedProxyRoot"
     implicitWidth: 900
     implicitHeight: 720
     color: Theme.palette.background
@@ -216,6 +218,10 @@ Rectangle {
     // waiting for the operator to press anything. `handoff: true` is what keeps them here
     // afterwards instead of bouncing them back to whoever asked.
     //
+    // This is Basecamp's QML path, which apps' views ask on (eth_rpc_ui does) until 0.5.
+    // Through intents_module, VerifiedProxyBackend::deliver answers instead and emits
+    // operateRequested.
+    //
     // Guarded like `d.backend` above: this view is also loaded by a bare `qml` runtime in
     // CI, where `logos` does not exist at all.
     Connections {
@@ -233,6 +239,7 @@ Rectangle {
         // every outcome — success from log(), failure from setError() — so
         // appending again here printed each one twice.
         function onLogLine(l)                 { logView.append(l) }
+        function onOperateRequested(requester) { logView.append("opened by " + requester) }
         function onNetworksJsonChanged()      { root.restoreConfig() }
         function onConfigJsonChanged()        { root.restoreConfig() }
         function onFinalizedRootFetched(ok, root, error) {
@@ -248,7 +255,7 @@ Rectangle {
     LogosScrollView {
         id: sv
         anchors.fill: parent
-        anchors.margins: Theme.spacing.large
+        anchors.margins: Theme.pageMargin(root.width)
         // LogosScrollView hard-binds contentWidth to its own width; this panel
         // wants the width inside the scrollbar gutter.
         contentWidth: availableWidth
@@ -258,71 +265,108 @@ Rectangle {
             spacing: Theme.spacing.medium
 
             // ── header ──────────────────────────────────────────────────
-            RowLayout {
+            // The state and the endpoint go under the title where the line is short.
+            LogosItemLayout {
                 Layout.fillWidth: true
                 spacing: Theme.spacing.small
                 LogosText {
                     text: "Verified Proxy"
+                    wrapMode: Text.Wrap
                     font.pixelSize: Theme.typography.panelTitleText
                     font.weight: Theme.typography.weightBold
                 }
-                LogosBadge {
-                    text: d.ready ? (d.notTracking ? "not tracking" : d.backend.state) : "no module"
-                    color: d.notTracking ? Theme.palette.warning
-                        : d.stateColour(d.ready ? d.backend.state : "unavailable")
-                }
-                Item { Layout.fillWidth: true }
-                LogosSpinner {
-                    running: d.ready && d.backend.busy
-                    visible: running
-                    implicitWidth: 22
-                    implicitHeight: 22
-                }
-                LogosText {
-                    visible: d.ready && d.backend.endpoint !== ""
-                    text: d.ready ? d.backend.endpoint : ""
-                    // success, not primary: this only appears while the
-                    // endpoint is actually serving, so it is a liveness
-                    // signal rather than a brand accent.
-                    color: Theme.palette.success
-                    font.pixelSize: Theme.typography.secondaryText
-                }
+                meta: [
+                    LogosBadge {
+                        text: d.ready ? (d.notTracking ? "not tracking" : d.backend.state) : "no module"
+                        color: d.notTracking ? Theme.palette.warning
+                            : d.stateColour(d.ready ? d.backend.state : "unavailable")
+                    },
+                    LogosText {
+                        visible: d.ready && d.backend.endpoint !== ""
+                        text: d.ready ? d.backend.endpoint : ""
+                        // success, not primary: this only appears while the
+                        // endpoint is actually serving, so it is a liveness
+                        // signal rather than a brand accent.
+                        color: Theme.palette.success
+                        font.pixelSize: Theme.typography.secondaryText
+                    }
+                ]
+                trailing: [
+                    LogosSpinner {
+                        running: d.ready && d.backend.busy
+                        visible: running
+                        implicitWidth: Theme.size.iconMedium
+                        implicitHeight: Theme.size.iconMedium
+                    }
+                ]
             }
 
             // ── configuration ───────────────────────────────────────────
+            // The form keeps the page's side margins inside the card.
             LogosFrame {
                 Layout.fillWidth: true
                 backgroundColor: Theme.palette.surfaceRaised
                 borderColor: Theme.palette.borderSecondary
                 radius: Theme.spacing.radiusLarge
-                padding: Theme.spacing.large
+                topPadding: Theme.spacing.large
+                bottomPadding: Theme.spacing.large
+                leftPadding: 0
+                rightPadding: 0
 
-                contentItem: ColumnLayout {
-                    spacing: Theme.spacing.small
+                contentItem: LogosFormLayout {
+                    id: configForm
+                    // As wide as the card, as the other cards' contents are.
+                    maximumWidth: width
 
-                    RowLayout {
-                        Layout.fillWidth: true
+                    leftActions: [
+                        LogosButton {
+                            text: "Refresh"
+                            leadingIcon.source: LogosIcons.refresh
+                            enabled: d.ready
+                            onClicked: d.backend.refreshStatus()
+                        }
+                    ]
+                    // ONE action to start. There is no separate "Configure" step:
+                    // the module's start() runs the config it has STORED, so a
+                    // commit step the operator can skip means an edited form
+                    // silently starts the previous settings.
+                    rightActions: [
+                        LogosButton {
+                            text: "Stop"
+                            enabled: d.ready && !d.backend.busy && d.backend.running
+                            onClicked: d.backend.stop()
+                        },
+                        LogosButton {
+                            text: "Start"
+                            variant: LogosButton.Variant.Primary
+                            enabled: d.ready && !d.backend.busy && !d.backend.running
+                                     && rootField.text.trim() !== ""
+                                     && (d.beaconFromModule || beaconField.text.trim() !== "")
+                                     && execField.text.trim() !== ""
+                            onClicked: d.backend.applyAndStart(root.buildConfig())
+                        }
+                    ]
+
+                    LogosItemLayout {
                         spacing: Theme.spacing.small
                         LogosText { text: "Configuration"; font.weight: Theme.typography.weightBold }
-                        LogosText {
-                            visible: d.locked
-                            text: "— read-only while running; press Stop to change it"
-                            color: Theme.palette.textTertiary
-                            font.pixelSize: Theme.typography.secondaryText
-                        }
-                        Item { Layout.fillWidth: true }
+                        meta: [
+                            LogosText {
+                                visible: d.locked
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: "— read-only while running; press Stop to change it"
+                                color: Theme.palette.textTertiary
+                                font.pixelSize: Theme.typography.secondaryText
+                            }
+                        ]
                     }
 
-                    GridLayout {
-                        columns: 2
-                        columnSpacing: Theme.spacing.small
-                        rowSpacing: Theme.spacing.small
-                        Layout.fillWidth: true
-
-                        LogosText { text: "Network"; color: Theme.palette.textTertiary }
+                    LogosFormField {
+                        label: "Network"
                         LogosComboBox {
                             id: networkBox
-                            Layout.fillWidth: true
+                            objectName: "networkBox"
                             enabled: !d.locked
                             // Straight from the module's whitelist. Hardcoding
                             // it here would be a crash waiting to happen:
@@ -364,14 +408,22 @@ Rectangle {
                                 appliedNetwork = currentText
                             }
                         }
+                    }
 
-                        LogosText { text: "Beacon API"; color: Theme.palette.textTertiary }
-                        RowLayout {
-                            Layout.fillWidth: true
+                    LogosFormField {
+                        label: "Beacon API"
+                        help: d.beaconFromModule
+                            ? (d.beaconInUse.length ? "In use: " + d.beaconInUse.join(", ") + "."
+                                                    : "The providers enabled there for this chain, read at Start.")
+                              + " The proxy fetches from them itself, so that module's failover and proxy "
+                              + "do not apply here, and Start is refused for a chain it sends through a proxy."
+                            : ""
+                        ColumnLayout {
                             spacing: Theme.spacing.small
                             LogosComboBox {
                                 id: beaconSourceBox
-                                Layout.preferredWidth: 200
+                                objectName: "beaconSourceBox"
+                                Layout.fillWidth: true
                                 enabled: !d.locked
                                 // Index 0 is d.beaconFromModule.
                                 model: ["beacon_api_module", "custom URL"]
@@ -386,84 +438,79 @@ Rectangle {
                                 // live.
                                 placeholderText: "https://…  (must serve the light-client REST API)"
                             }
-                            LogosText {
-                                visible: d.beaconFromModule
-                                Layout.fillWidth: true
-                                wrapMode: Text.Wrap
-                                text: d.beaconInUse.length ? "in use: " + d.beaconInUse.join(", ")
-                                                           : "the providers enabled there for this chain, read at Start"
-                                color: Theme.palette.textTertiary
-                                font.pixelSize: Theme.typography.secondaryText
-                            }
                         }
+                    }
 
-                        Item { visible: d.beaconFromModule; implicitWidth: 1; implicitHeight: 1 }
-                        LogosText {
-                            visible: d.beaconFromModule
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                            text: "The proxy fetches from them itself, so that module's failover and proxy "
-                                  + "do not apply here, and Start is refused for a chain it sends through a proxy."
-                            color: Theme.palette.textTertiary
-                            font.pixelSize: Theme.typography.secondaryText
-                        }
-
-                        LogosText { text: "Execution API"; color: Theme.palette.textTertiary }
+                    LogosFormField {
+                        label: "Execution API"
                         ConfigField {
                             id: execField
-                            Layout.fillWidth: true
                             enabled: !d.locked
                             placeholderText: "https:// or wss://  (must support eth_getProof)"
                         }
+                    }
 
-                        LogosText { text: "Trusted root"; color: Theme.palette.textTertiary }
-                        RowLayout {
-                            Layout.fillWidth: true
+                    // Start has several preconditions and a disabled button
+                    // explains none of them. The trusted root is the one that is
+                    // routinely empty — changing network clears it, because it
+                    // names a block on one chain.
+                    LogosFormField {
+                        label: "Trusted root"
+                        help: !d.locked && d.ready && rootField.text.trim() === ""
+                            ? "Start needs a trusted root: press Fetch finalized, or paste one." : ""
+                        // Fetch finalized goes under the field where the line is short.
+                        LogosItemLayout {
                             spacing: Theme.spacing.small
                             ConfigField {
                                 id: rootField
-                                Layout.fillWidth: true
                                 enabled: !d.locked
                                 placeholderText: "0x… 32-byte hex — the root of trust"
                             }
-                            LogosButton {
-                                text: "Fetch finalized"
-                                enabled: !d.locked
-                                onClicked: root.fetchFinalizedRoot()
-                            }
+                            meta: [
+                                LogosButton {
+                                    text: "Fetch finalized"
+                                    enabled: !d.locked
+                                    onClicked: root.fetchFinalizedRoot()
+                                }
+                            ]
                         }
+                    }
 
-                        LogosText { text: "Keep-alive"; color: Theme.palette.textTertiary }
-                        RowLayout {
-                            Layout.fillWidth: true
+                    LogosFormField {
+                        label: "Keep-alive"
+                        ColumnLayout {
                             spacing: Theme.spacing.small
                             LogosComboBox {
                                 id: keepAliveBox
-                                Layout.preferredWidth: 160
+                                objectName: "keepAliveBox"
+                                Layout.fillWidth: true
                                 enabled: !d.locked
                                 // "off" is offered last and never preselected:
                                 // without a heartbeat the verified head goes
                                 // BACKWARDS (measured: -39 blocks over 5 min).
                                 model: ["interval", "continuous", "off"]
                             }
-                            LogosBadge {
-                                visible: keepAliveBox.currentText === "off"
-                                text: "head regresses without a heartbeat"
-                                iconSource: LogosIcons.warning
-                                color: Theme.palette.warning
+                            LogosNotice {
+                                Layout.fillWidth: true
+                                severity: LogosNotice.Warning
+                                message: "Head regresses without a heartbeat."
+                                shown: keepAliveBox.currentText === "off"
                             }
-                            Item { Layout.fillWidth: true }
                         }
+                    }
 
-                        LogosText { text: "JSON-RPC endpoint"; color: Theme.palette.textTertiary }
+                    LogosFormField {
+                        label: "JSON-RPC endpoint"
                         RowLayout {
-                            Layout.fillWidth: true
                             spacing: Theme.spacing.small
                             // LogosCheckbox ships its own themed LogosText
                             // contentItem, which is exactly why the old
-                            // hand-rolled override existed.
+                            // hand-rolled override existed. Filling up to its
+                            // own width, its label wraps where the line is short.
                             LogosCheckbox {
                                 id: httpEnabled
+                                Layout.fillWidth: true
+                                Layout.maximumWidth: implicitWidth
                                 text: "serve on 127.0.0.1"
                                 checked: false
                                 enabled: !d.locked
@@ -482,50 +529,11 @@ Rectangle {
                         }
                     }
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Theme.spacing.small
-                        // ONE action. There is no separate "Configure" step:
-                        // the module's start() runs the config it has STORED,
-                        // so a commit step the operator can skip means an
-                        // edited form silently starts the previous settings.
-                        LogosButton {
-                            text: "Start"
-                            variant: LogosButton.Variant.Primary
-                            enabled: d.ready && !d.backend.busy && !d.backend.running
-                                     && rootField.text.trim() !== ""
-                                     && (d.beaconFromModule || beaconField.text.trim() !== "")
-                                     && execField.text.trim() !== ""
-                            onClicked: d.backend.applyAndStart(root.buildConfig())
-                        }
-                        LogosButton {
-                            text: "Stop"
-                            enabled: d.ready && !d.backend.busy && d.backend.running
-                            onClicked: d.backend.stop()
-                        }
-                        LogosText {
-                            // Start has several preconditions and a disabled
-                            // button explains none of them. The trusted root is
-                            // the one that is routinely empty — changing network
-                            // clears it, because it names a block on one chain.
-                            visible: !d.locked && d.ready && rootField.text.trim() === ""
-                            Layout.alignment: Qt.AlignVCenter
-                            text: "needs a trusted root — press Fetch finalized, or paste one"
-                            color: Theme.palette.textTertiary
-                            font.pixelSize: Theme.typography.secondaryText
-                        }
-                        Item { Layout.fillWidth: true }
-                        LogosButton {
-                            text: "Refresh"
-                            leadingIcon.source: LogosIcons.refresh
-                            enabled: d.ready
-                            onClicked: d.backend.refreshStatus()
-                        }
-                    }
-
+                    // A LogosText, not a LogosNotice: the module quotes what it
+                    // refused, a root or a URL, and only Text.Wrap breaks a word
+                    // longer than the line rather than cutting it off.
                     LogosText {
                         visible: d.ready && d.backend.lastError !== ""
-                        Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         text: d.ready ? d.backend.lastError : ""
                         color: Theme.palette.error
@@ -541,12 +549,17 @@ Rectangle {
                 borderColor: Theme.palette.borderSecondary
                 radius: Theme.spacing.radiusLarge
                 padding: Theme.spacing.large
+                // The page's side margins, as the configuration form keeps them.
+                leftPadding: Theme.pageMargin(width)
+                rightPadding: Theme.pageMargin(width)
 
                 contentItem: ColumnLayout {
                     spacing: Theme.spacing.small
 
-                    RowLayout {
+                    // The chain and head go under the title where the line is short.
+                    LogosItemLayout {
                         Layout.fillWidth: true
+                        spacing: Theme.spacing.small
                         LogosText { text: "State"; font.weight: Theme.typography.weightBold }
                         LogosText {
                             // The module keeps running the config it was given,
@@ -556,19 +569,23 @@ Rectangle {
                             // form directly above it.
                             visible: d.ready && d.backend.configuredNetwork !== ""
                                      && d.backend.configuredNetwork !== networkBox.currentText
+                            wrapMode: Text.Wrap
                             text: "— " + (d.ready ? d.backend.configuredNetwork : "")
                                   + ", not the selected network"
                             color: Theme.palette.warning
                             font.pixelSize: Theme.typography.secondaryText
                         }
-                        Item { Layout.fillWidth: true }
-                        LogosText {
-                            text: "chain " + (d.ready ? d.backend.chainId : 0)
-                                  + "   head " + (d.ready && d.backend.headBlock !== "" ? d.backend.headBlock : "—")
-                                  + (d.headAgeSeconds >= 0 ? "   checked " + d.headAgeSeconds + "s ago" : "")
-                            color: d.notTracking ? Theme.palette.warning : Theme.palette.textTertiary
-                            font.pixelSize: Theme.typography.secondaryText
-                        }
+                        meta: [
+                            LogosText {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: "chain " + (d.ready ? d.backend.chainId : 0)
+                                      + "   head " + (d.ready && d.backend.headBlock !== "" ? d.backend.headBlock : "—")
+                                      + (d.headAgeSeconds >= 0 ? "   checked " + d.headAgeSeconds + "s ago" : "")
+                                color: d.notTracking ? Theme.palette.warning : Theme.palette.textTertiary
+                                font.pixelSize: Theme.typography.secondaryText
+                            }
+                        ]
                     }
 
                     LogosText {
@@ -632,57 +649,66 @@ Rectangle {
                 borderColor: Theme.palette.borderSecondary
                 radius: Theme.spacing.radiusLarge
                 padding: Theme.spacing.large
+                // The page's side margins, as the configuration form keeps them.
+                leftPadding: Theme.pageMargin(width)
+                rightPadding: Theme.pageMargin(width)
 
                 contentItem: ColumnLayout {
                     spacing: Theme.spacing.small
 
                     LogosText { text: "Verified call"; font.weight: Theme.typography.weightBold }
 
-                    RowLayout {
+                    // LogosComboBox is NOT editable-capable: its contentItem
+                    // is a LogosText, not a TextInput, so `editable: true`
+                    // silently gives no caret and desyncs editText from
+                    // what is displayed — it would submit a method the user
+                    // can neither see nor set. The module exposes far more
+                    // methods than the presets below, so "custom…" reveals
+                    // a real text field instead.
+                    LogosComboBox {
+                        id: methodBox
+                        objectName: "methodBox"
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: 260
+                        model: ["eth_blockNumber", "eth_chainId", "eth_gasPrice",
+                                "eth_getBalance", "eth_getCode", "eth_getBlockByNumber",
+                                "eth_syncing", "custom…"]
+                        onCurrentTextChanged: {
+                            // Prefill the shape each method expects, so the
+                            // panel is usable without consulting the docs.
+                            if (currentText === "eth_getBalance" || currentText === "eth_getCode")
+                                paramsField.text = '["0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045","latest"]'
+                            else if (currentText === "eth_getBlockByNumber")
+                                paramsField.text = '["latest",false]'
+                            else
+                                paramsField.text = "[]"
+                        }
+                    }
+                    LogosTextField {
+                        id: customMethod
+                        visible: methodBox.currentText === "custom…"
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: 260
+                        placeholderText: "eth_… / op_…"
+                    }
+
+                    // The params take the room Send leaves them.
+                    LogosItemLayout {
                         Layout.fillWidth: true
                         spacing: Theme.spacing.small
-                        // LogosComboBox is NOT editable-capable: its contentItem
-                        // is a LogosText, not a TextInput, so `editable: true`
-                        // silently gives no caret and desyncs editText from
-                        // what is displayed — it would submit a method the user
-                        // can neither see nor set. The module exposes far more
-                        // methods than the presets below, so "custom…" reveals
-                        // a real text field instead.
-                        LogosComboBox {
-                            id: methodBox
-                            Layout.preferredWidth: 260
-                            model: ["eth_blockNumber", "eth_chainId", "eth_gasPrice",
-                                    "eth_getBalance", "eth_getCode", "eth_getBlockByNumber",
-                                    "eth_syncing", "custom…"]
-                            onCurrentTextChanged: {
-                                // Prefill the shape each method expects, so the
-                                // panel is usable without consulting the docs.
-                                if (currentText === "eth_getBalance" || currentText === "eth_getCode")
-                                    paramsField.text = '["0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045","latest"]'
-                                else if (currentText === "eth_getBlockByNumber")
-                                    paramsField.text = '["latest",false]'
-                                else
-                                    paramsField.text = "[]"
-                            }
-                        }
-                        LogosTextField {
-                            id: customMethod
-                            visible: methodBox.currentText === "custom…"
-                            Layout.preferredWidth: 220
-                            placeholderText: "eth_… / op_…"
-                        }
                         LogosTextField {
                             id: paramsField
-                            Layout.fillWidth: true
                             text: "[]"
                             placeholderText: "JSON array of params"
                         }
-                        LogosButton {
-                            text: "Send"
-                            variant: LogosButton.Variant.Primary
-                            enabled: d.ready && d.backend.running && root.activeMethod !== ""
-                            onClicked: d.backend.callRpc(root.activeMethod, paramsField.text)
-                        }
+                        trailing: [
+                            LogosButton {
+                                text: "Send"
+                                variant: LogosButton.Variant.Primary
+                                enabled: d.ready && d.backend.running && root.activeMethod !== ""
+                                onClicked: d.backend.callRpc(root.activeMethod, paramsField.text)
+                            }
+                        ]
                     }
 
                     LogosTextArea {

@@ -26,6 +26,10 @@ constexpr int kUnreachableMs = 15000;
 
 constexpr int kPollIntervalMs = 2000;
 
+const QString kIntentsModule = QStringLiteral("intents_module");
+const QString kOperateIntent = QStringLiteral("evm.verified_routing.operate");
+constexpr int kIntentCallMs = 10000;
+
 QString pretty(const QVariantMap& m) {
     return QString::fromUtf8(
         QJsonDocument(QJsonObject::fromVariantMap(m)).toJson(QJsonDocument::Indented));
@@ -330,4 +334,21 @@ void VerifiedProxyBackend::callRpc(QString method, QString paramsJson) {
             emit callFinished(method, true, rendered);
         },
         Timeout(kCallTimeoutMs));
+}
+
+// ── intents_module ──────────────────────────────────────────────────────────
+
+// A hand-off: Basecamp has raised the app, and arriving is the whole request,
+// so it is answered at once. The view's Connections on `logos` does the same
+// for requesters still asking on Basecamp's QML path.
+QString VerifiedProxyBackend::deliver(const QString& dispatch, const QString& intent,
+                                      const QString&, const QString& requester) {
+    if (intent != kOperateIntent || !m_logos) return QStringLiteral("{\"ok\":false}");
+    emit operateRequested(requester);
+    // Answered after this returns: intents_module takes the delivery first.
+    QMetaObject::invokeMethod(this, [this, dispatch] {
+        m_logos->bind_intents(kIntentsModule).respondAsync(dispatch, true, QStringLiteral("{}"), QString(),
+                                                           [](const QString&) {}, Timeout(kIntentCallMs));
+    }, Qt::QueuedConnection);
+    return QStringLiteral("{\"ok\":true}");
 }

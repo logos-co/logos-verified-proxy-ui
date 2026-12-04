@@ -1,0 +1,30 @@
+{
+  "name": "verified_routing_requester",
+  "display_name": "Verified Routing Requester",
+  "version": "1.0.0",
+  "type": "ui_qml",
+  "interface": "universal",
+  "category": "testing",
+  "description": "Test fixture for verified_proxy_ui: an app whose backend asks for evm.verified_routing.operate through intents_module (not a real app)",
+  "main": "verified_routing_requester_plugin",
+  "backend": "module",
+  "icon": "src/icons/icon.png",
+  "view": "qml/Main.qml",
+  "dependencies": [],
+  "interface_dependencies": [
+    { "name": "intents", "file": "contracts/intents.lidl", "input": "logos-intents-module" }
+  ],
+  "uses": [
+    { "intent": "evm.verified_routing.operate", "cardinality": "single" }
+  ],
+  "codegen": {
+    "rep": "src/VerifiedRoutingRequester.rep",
+    "backend_class": "VerifiedRoutingRequesterBackend",
+    "backend_header": "VerifiedRoutingRequesterBackend.h"
+  },
+  "nix": {
+    "packages": { "build": [], "runtime": [] },
+    "external_libraries": [],
+    "cmake": { "find_packages": [], "extra_sources": [] }
+  }
+}

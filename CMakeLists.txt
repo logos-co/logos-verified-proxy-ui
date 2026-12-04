@@ -10,8 +10,11 @@ endif()
 # Universal UI module: we write the .rep view contract and the backend class;
 # REP_FILE runs repc and the generated *Plugin glue (Q_PLUGIN_METADATA,
 # initLogos wiring, QtRO registration) is compiled in automatically.
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/metadata.json" METADATA_JSON)
+string(JSON MODULE_NAME GET ${METADATA_JSON} name)
+
 logos_module(
-    NAME verified_proxy_ui
+    NAME ${MODULE_NAME}
     REP_FILE src/VerifiedProxyBackend.rep
     SOURCES
         src/VerifiedProxyBackend.h
@@ -21,7 +24,6 @@ logos_module(
 )
 
 # Expose the UI version (from metadata.json) to the backend at compile time.
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/metadata.json" _ui_metadata)
-string(JSON VERIFIED_PROXY_UI_VERSION GET "${_ui_metadata}" version)
-target_compile_definitions(verified_proxy_ui_module_plugin
+string(JSON VERIFIED_PROXY_UI_VERSION GET "${METADATA_JSON}" version)
+target_compile_definitions(${MODULE_NAME}_module_plugin
     PRIVATE VERIFIED_PROXY_UI_VERSION="${VERIFIED_PROXY_UI_VERSION}")

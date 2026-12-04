@@ -2,7 +2,7 @@
 
 #include "logos_api.h"
 #include "logos_sdk.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
 #include "rep_VerifiedProxyBackend_source.h"
 
 #include <QJsonDocument>
@@ -22,7 +22,7 @@
 /// Everything here is a thin forward to the module. The one piece of real
 /// behaviour is the status poll: see onContextReady().
 class VerifiedProxyBackend : public VerifiedProxyBackendSimpleSource,
-                             public LogosUiPluginContext {
+                             public LogosModuleContext {
     Q_OBJECT
 public:
     explicit VerifiedProxyBackend(QObject* parent = nullptr);
@@ -41,6 +41,11 @@ public:
     void fetchFinalizedRoot(QString beaconUrl) override;
     void fetchFinalizedRootFromModule(int chainId) override;
     void callRpc(QString method, QString paramsJson) override;
+
+    /// intents_module's delivery of evm.verified_routing.operate, a hand-off
+    /// answered on arrival. The generated glue lets no one else call it.
+    QString deliver(const QString& dispatch, const QString& intent,
+                    const QString& paramsJson, const QString& requester);
 
 protected:
     void onContextReady() override;
