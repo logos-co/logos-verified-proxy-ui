@@ -64,8 +64,11 @@ Rectangle {
         // `network` in its config, and the module refuses to reconfigure while
         // running. So the whole configuration section is read-only while it is
         // live — leaving fields editable would let an operator change a value
-        // that silently does not take effect.
-        readonly property bool locked: ready && (backend.busy || backend.running)
+        // that silently does not take effect. It is also read-only until the
+        // stored config and the network table have been read, which then replace
+        // what is in the form.
+        readonly property bool configUnread: ready && !backend.configRead
+        readonly property bool locked: ready && (backend.busy || backend.running || configUnread)
 
         // Wallet and Uniswap require a recently verified head, not merely a
         // running proxy. Compare timestamps from one status snapshot so local
@@ -213,26 +216,6 @@ Rectangle {
     }
     Component.onCompleted: restoreConfig()
 
-    // Someone asked for the verified proxy to be operated, and the shell has already
-    // brought us forward — arriving IS the whole request, so answer at once rather than
-    // waiting for the operator to press anything. `handoff: true` is what keeps them here
-    // afterwards instead of bouncing them back to whoever asked.
-    //
-    // This is Basecamp's QML path, which apps' views ask on (eth_rpc_ui does) until 0.5.
-    // Through intents_module, VerifiedProxyBackend::deliver answers instead and emits
-    // operateRequested.
-    //
-    // Guarded like `d.backend` above: this view is also loaded by a bare `qml` runtime in
-    // CI, where `logos` does not exist at all.
-    Connections {
-        target: (typeof logos !== "undefined") ? logos : null
-        function onIntentRequested(requestId, intent, params, requesterName) {
-            if (intent !== "evm.verified_routing.operate") return
-            logView.append("opened by " + requesterName)
-            logos.respond(requestId, true, ({}), "")
-        }
-    }
-
     Connections {
         target: d.backend
         // Deliberately no logging here. The backend already emits a logLine for
@@ -337,9 +320,12 @@ Rectangle {
                             onClicked: d.backend.stop()
                         },
                         LogosButton {
+                            objectName: "startButton"
                             text: "Start"
                             variant: LogosButton.Variant.Primary
-                            enabled: d.ready && !d.backend.busy && !d.backend.running
+                            // Not before the stored config is read: Start stores the form.
+                            enabled: d.ready && !d.backend.busy && !d.backend.running && d.backend.configRead
+                                     && networkBox.currentText !== ""
                                      && rootField.text.trim() !== ""
                                      && (d.beaconFromModule || beaconField.text.trim() !== "")
                                      && execField.text.trim() !== ""
@@ -352,10 +338,12 @@ Rectangle {
                         LogosText { text: "Configuration"; font.weight: Theme.typography.weightBold }
                         meta: [
                             LogosText {
+                                objectName: "configLockedNote"
                                 visible: d.locked
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
-                                text: "— read-only while running; press Stop to change it"
+                                text: d.configUnread ? "— reading the stored configuration; Start waits for it"
+                                                     : "— read-only while running; press Stop to change it"
                                 color: Theme.palette.textTertiary
                                 font.pixelSize: Theme.typography.secondaryText
                             }

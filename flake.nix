@@ -67,9 +67,13 @@
           methods=$(lm methods "$plugin" --json | jq -c '[.[].name]')
           test "$methods" = '["view_endpoint","deliver"]' \
             || { echo "FAIL: the backend module's methods are $methods"; exit 1; }
-          if grep -aq "has no QString deliver" "$plugin"; then
-            echo "FAIL: VerifiedProxyBackend has no deliver(), so every delivery is refused"; exit 1
-          fi
+          rc=0
+          grep -aq "has no QString deliver" "$plugin" || rc=$?
+          case $rc in
+            0) echo "FAIL: VerifiedProxyBackend has no deliver(), so every delivery is refused"; exit 1 ;;
+            1) ;;
+            *) echo "FAIL: grep failed ($rc)"; exit 1 ;;
+          esac
           echo "PASS: the backend module hands deliveries to VerifiedProxyBackend::deliver()"
           jq -e '.provides | any(.intent == "evm.verified_routing.operate" and .handoff == true)' \
             ${app}/lib/verified_proxy_ui_backend/metadata.json > /dev/null \
@@ -77,6 +81,25 @@
           echo "PASS: the backend's metadata.json provides evm.verified_routing.operate"
           touch $out
         '';
+
+      # tests/backend: VerifiedProxyBackend itself against fakes of the SDK the builder generates:
+      # deliver(), with intents_module failing or refusing the answer, the unload waiting for the
+      # answers and starting nothing new, the lifecycle slots called again before the module
+      # answers or after a failed poll, a stop that is never answered, and network-table and
+      # stored-config reads that fail before one succeeds.
+      backendTests = system:
+        let pkgs = logos-module-builder.inputs.nixpkgs.legacyPackages.${system};
+        in pkgs.stdenv.mkDerivation {
+          name = "verified-proxy-ui-backend-tests";
+          src = ./.;
+          nativeBuildInputs = [ pkgs.cmake pkgs.ninja ];
+          buildInputs = [ pkgs.qt6.qtbase pkgs.qt6.qtremoteobjects ];
+          dontWrapQtApps = true;
+          cmakeDir = "../tests/backend";
+          doCheck = true;
+          checkPhase = "./config_test && ./deliver_test && ./lifecycle_test && ./networks_test && ./unload_test";
+          installPhase = "touch $out";
+        };
     in
     module // {
       apps = builtins.mapAttrs (system: apps:
@@ -84,7 +107,8 @@
         module.apps;
       checks = builtins.mapAttrs
         (system: checks: if system == "x86_64-windows" then checks
-                         else checks // { intent-provider = intentProvider system; })
+                         else checks // { intent-provider = intentProvider system;
+                                          backend-tests = backendTests system; })
         module.checks;
     };
 }

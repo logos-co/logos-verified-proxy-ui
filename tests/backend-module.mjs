@@ -35,6 +35,15 @@ test("backend module: the view shows the backend's answer from verified_proxy_mo
   }, { timeout: 60000, interval: 500, description: "the backend to reach verified_proxy_module" });
 });
 
+test("backend module: the module's stored config is read, so Start can store the form", async (app) => {
+  await app.waitFor(async () => {
+    const v = await evalOn(app, "lastCallOk", "d.backend.configRead");
+    if (v !== true) throw new Error(`d.backend.configRead: ${v}`);
+  }, { timeout: 30000, interval: 500, description: "the stored config's read" });
+  const note = await evalOn(app, "lastCallOk", "d.configUnread");
+  if (note !== false) throw new Error(`d.configUnread: ${note}`);
+});
+
 test("backend module: loaded as a core module, restricted to the app", async () => {
   const log = sessionLog();
   const restricted = log.indexOf(`Restricted ${BACKEND} to ${APP}`);
