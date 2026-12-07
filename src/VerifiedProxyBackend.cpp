@@ -95,6 +95,8 @@ void VerifiedProxyBackend::loadNetworks() {
             m_networksUnread = false;
             setNetworksJson(QString::fromUtf8(
                 QJsonDocument(QJsonArray::fromVariantList(r.value)).toJson(QJsonDocument::Compact)));
+            m_networksRead = true;
+            updateConfigRead();
         },
         Timeout(kCallTimeoutMs));
 }
@@ -110,7 +112,7 @@ void VerifiedProxyBackend::loadNetworks() {
 // A read can fail while the backend comes up, as the network table's can, and
 // until one succeeds the form holds defaults that Start would store over the
 // operator's config. So it is read until one succeeds, the failure logged once,
-// and applyAndStart() waits for it (configRead).
+// and applyAndStart() waits for it (configRead, with the network table).
 void VerifiedProxyBackend::loadConfig() {
     if (m_unloading) return;
     m_logos->verified_proxy_module.getConfigUnredactedAsyncResult(
@@ -127,9 +129,17 @@ void VerifiedProxyBackend::loadConfig() {
             if (!r.value.isEmpty())   // empty: nothing stored yet
                 setConfigJson(QString::fromUtf8(
                     QJsonDocument(QJsonObject::fromVariantMap(r.value)).toJson(QJsonDocument::Compact)));
-            setConfigRead(true);
+            m_storedConfigRead = true;
+            updateConfigRead();
         },
         Timeout(kCallTimeoutMs));
+}
+
+// The form is restored from the stored config once the network table is in too, since the
+// network selector is built from it: until both have been read, the form stays read-only and
+// applyAndStart() refuses. Both are set first, so the view restores the form before it unlocks.
+void VerifiedProxyBackend::updateConfigRead() {
+    setConfigRead(m_networksRead && m_storedConfigRead);
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -228,6 +238,13 @@ void VerifiedProxyBackend::applyAndStart(QString configJson) {
         // Fail locally rather than shipping malformed JSON across IPC: the
         // module would reject it anyway, with a less specific message.
         const QString e = QStringLiteral("config is not a JSON object: ") + perr.errorString();
+        setError(e);
+        emit configured(false, e);
+        return;
+    }
+
+    if (doc.object().value(QStringLiteral("network")).toString().isEmpty()) {
+        const QString e = QStringLiteral("config names no network");
         setError(e);
         emit configured(false, e);
         return;

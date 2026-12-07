@@ -77,6 +77,31 @@ private slots:
         QCOMPARE(configures(), 1);
     }
 
+    // The stored config arrives but the network table doesn't yet: the form would be restored
+    // without its network, so configRead waits for the table too, and Apply & Start with it.
+    void configReadWaitsForTheNetworkTable() {
+        m_api->failNetworkReads = 1;
+        startBackend();
+        QTRY_COMPARE(m_backend->configJson(), kStoredJson);
+        QVERIFY(!m_backend->configRead());
+        m_backend->applyAndStart(kForm);
+        QCOMPARE(configures(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(m_backend->configRead(), 10000);
+        QVERIFY(!m_backend->networksJson().isEmpty());
+        m_backend->applyAndStart(kForm);
+        QCOMPARE(configures(), 1);
+    }
+
+    // A config naming no network is refused, not stored.
+    void aConfigWithNoNetworkIsRefused() {
+        startBackend();
+        QTRY_VERIFY(m_backend->configRead());
+        m_backend->applyAndStart(QStringLiteral(R"({"network":""})"));
+        QCOMPARE(configures(), 0);
+        QVERIFY(!m_backend->busy());
+        QCOMPARE(m_backend->lastError(), QStringLiteral("config names no network"));
+    }
+
     // Nothing stored: the read still counts, and the form's config can be applied.
     void nothingStoredIsARead() {
         m_api->storedConfig = {};

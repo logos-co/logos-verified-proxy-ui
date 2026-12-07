@@ -39,8 +39,9 @@ class VerifiedProxyBackend
     // CLI shows up here too.
     PROP(QString configJson READONLY)
     // The stored config has been read ("" in configJson then means none is
-    // stored). Until it is, applyAndStart() refuses: it would store the form's
-    // defaults over the operator's config.
+    // stored), and the network table the form shows it with. Until both are,
+    // applyAndStart() refuses: it would store the form's defaults over the
+    // operator's config.
     PROP(bool configRead READONLY)
 
     // The network the MODULE is actually configured for, which is not

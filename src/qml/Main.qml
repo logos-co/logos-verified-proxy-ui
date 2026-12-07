@@ -65,7 +65,8 @@ Rectangle {
         // running. So the whole configuration section is read-only while it is
         // live — leaving fields editable would let an operator change a value
         // that silently does not take effect. It is also read-only until the
-        // stored config has been read, which then replaces what is in the form.
+        // stored config and the network table have been read, which then replace
+        // what is in the form.
         readonly property bool configUnread: ready && !backend.configRead
         readonly property bool locked: ready && (backend.busy || backend.running || configUnread)
 
@@ -324,6 +325,7 @@ Rectangle {
                             variant: LogosButton.Variant.Primary
                             // Not before the stored config is read: Start stores the form.
                             enabled: d.ready && !d.backend.busy && !d.backend.running && d.backend.configRead
+                                     && networkBox.currentText !== ""
                                      && rootField.text.trim() !== ""
                                      && (d.beaconFromModule || beaconField.text.trim() !== "")
                                      && execField.text.trim() !== ""

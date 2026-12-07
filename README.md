@@ -102,8 +102,8 @@ Start and Stop again before the module answers: a lifecycle call in flight
 refuses another, as the view's disabled buttons do, until its own reply or its
 deadline (its timeout plus a second), not a failed status poll or the watchdog.
 It also fails the first reads of the network table and of the stored config,
-which the backend asks for again until one succeeds; Start waits for the stored
-config:
+which the backend asks for again until one succeeds; the form and Start wait
+for both:
 
 ```bash
 nix run .#ui-tests

@@ -62,6 +62,8 @@ private:
     void loadNetworks();
     /// Reads the module's stored config, again after a failed read until one succeeds.
     void loadConfig();
+    /// configRead once both the network table and the stored config have been read.
+    void updateConfigRead();
     /// Sets busy for a lifecycle call (configure, start or stop) and returns its ticket. busy
     /// holds until that call's own reply (finishCall) or its deadline: its timeout plus slack.
     quint64 beginCall(int timeoutMs);
@@ -92,6 +94,8 @@ private:
     bool m_networksUnread = false;
     /// The last stored-config read failed: it was logged, and is being asked again.
     bool m_configUnread = false;
+    bool m_networksRead = false;
+    bool m_storedConfigRead = false;
 
     /// Deliveries taken whose answer intents_module hasn't replied to, or whose call hasn't
     /// failed, yet: the unload waits for them.
