@@ -99,11 +99,11 @@ passes the view's edge, and every dropdown is a sheet (`narrow-width.mjs`). The
 `deliver()`, with `intents_module` taking, failing and refusing the answer, and
 unloads with answers still out, after which nothing new starts. It also calls
 Start and Stop again before the module answers: a lifecycle call in flight
-refuses another, as the view's disabled buttons do, until its own reply or its
-deadline (its timeout plus a second), not a failed status poll or the watchdog.
-It also fails the first reads of the network table and of the stored config,
-which the backend asks for again until one succeeds; the form and Start wait
-for both:
+refuses another, as the view's disabled buttons do, until its own reply (the SDK
+answers every call once, by its reply, a timeout or as abandoned), not a failed
+status poll or the watchdog. It also fails the first reads of the network table
+and of the stored config, which the backend asks for again until one succeeds;
+the form and Start wait for both:
 
 ```bash
 nix run .#ui-tests

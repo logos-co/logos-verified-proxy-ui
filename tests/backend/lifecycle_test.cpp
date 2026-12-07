@@ -1,8 +1,9 @@
 // applyAndStart() and stop() guard themselves while a lifecycle call is in flight, as the view's
 // disabled buttons do: the view's busy arrives after the click that set it, so a double click
-// reaches the backend twice. The fake verified_proxy_module never answers start or stop, so the
-// first call stays in flight. Only the call's own reply or its deadline ends the guard: not a
-// failed status poll, nor the watchdog that declares the module unreachable.
+// reaches the backend twice. The fake verified_proxy_module holds start's and stop's replies, so
+// the first call stays in flight. Only the call's own reply ends the guard: not a failed status
+// poll, the watchdog that declares the module unreachable, nor its timeout having passed, since
+// the SDK may still be getting the call to the module.
 
 #include "VerifiedProxyBackend.h"
 #include "logos_sdk.h"
@@ -71,16 +72,30 @@ private slots:
         QCOMPARE(calls("verified_proxy_module.configure"), 1);
     }
 
-    // A stop the module never answers: the watchdog (15 s without a status) doesn't end it, its
-    // deadline (its 20 s timeout, plus slack) does, and then the next one goes out.
-    void anUnansweredStopHoldsUntilItsDeadline() {
+    // A stop answered after its 20 s timeout: neither the watchdog (15 s without a status) nor
+    // the timeout having passed ends it, its reply does, and then the next one goes out.
+    void aStopAnsweredLateHoldsUntilItsReply() {
         m_backend->stop();
-        QTest::qWait(18000);
+        QTest::qWait(22000);
         QCOMPARE(m_backend->state(), QStringLiteral("unavailable"));   // the watchdog's verdict
         QVERIFY(m_backend->busy());
-        QTRY_VERIFY_WITH_TIMEOUT(!m_backend->busy(), 6000);
+        m_backend->stop();
+        QCOMPARE(calls("verified_proxy_module.stop"), 1);
+        m_api->replyStop(true);
+        QVERIFY(!m_backend->busy());
         m_backend->stop();
         QCOMPARE(calls("verified_proxy_module.stop"), 2);
+    }
+
+    // Configure then start is one operation: busy holds across both, and start's reply ends it.
+    void aStartsReplyEndsTheOperation() {
+        m_api->answerConfigure = true;
+        m_backend->applyAndStart(QStringLiteral(R"({"network":"sepolia"})"));
+        QTRY_COMPARE(calls("verified_proxy_module.start"), 1);
+        QVERIFY(m_backend->busy());
+        m_api->replyStart(false);
+        QVERIFY(!m_backend->busy());
+        QCOMPARE(m_backend->lastError(), QStringLiteral("the module refused"));
     }
 };
 

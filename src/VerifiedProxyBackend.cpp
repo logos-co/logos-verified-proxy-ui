@@ -24,9 +24,6 @@ constexpr int kStatusTimeoutMs = 5000;    // status() never touches the proxy th
 // m_sinceGoodPoll for what this does and does not cover.
 constexpr int kUnreachableMs = 15000;
 
-// A lifecycle call whose reply hasn't come by its own timeout plus this is given up on, so a call
-// the transport lost can't hold busy for good.
-constexpr int kDeadlineSlackMs = 1000;
 
 
 constexpr int kPollIntervalMs = 2000;
@@ -163,7 +160,7 @@ void VerifiedProxyBackend::pollStatus() {
         setState(QStringLiteral("unavailable"));
         setRunning(false);
         // busy stays: a start may still be running in the module (up to 120s),
-        // and a second one must not go out. The call's own deadline ends it.
+        // and a second one must not go out. The call's own reply ends it.
         setError(QStringLiteral(
             "the module is not responding — it may have crashed. "
             "Check the host log, then reload the app."));
@@ -174,7 +171,7 @@ void VerifiedProxyBackend::pollStatus() {
             if (!r.ok()) {
                 // Don't spam lastError from a background poll — the module may
                 // simply not be loaded yet. Reflect it in `state` instead. busy
-                // is the lifecycle call's to clear, by its reply or its deadline.
+                // is the lifecycle call's to clear, by its reply.
                 setState(QStringLiteral("unavailable"));
                 setRunning(false);
                 return;
@@ -209,22 +206,14 @@ void VerifiedProxyBackend::refreshStatus() { pollStatus(); }
 
 // ── lifecycle ───────────────────────────────────────────────────────────────
 
-quint64 VerifiedProxyBackend::beginCall(int timeoutMs) {
-    setBusy(true);
-    const quint64 call = ++m_call;
-    QTimer::singleShot(timeoutMs + kDeadlineSlackMs, this, [this, call] {
-        if (call != m_call) return;   // answered, or the next call of one operation took over
-        finishCall();                 // a reply that still comes is stale
-        setError(QStringLiteral("the module did not answer in time"));
-        pollStatus();
-    });
-    return call;
-}
+// busy holds until the call's own reply. The SDK answers every call once: with its reply, its
+// timeout, or as abandoned when the module's object is released. No deadline of our own: the
+// SDK's timeout applies per step (waiting for the module, the token handshake and its one retry,
+// the call, a deferred result), so a shorter one would free busy while the call may still reach
+// the module.
+void VerifiedProxyBackend::beginCall() { setBusy(true); }
 
-void VerifiedProxyBackend::finishCall() {
-    ++m_call;
-    setBusy(false);
-}
+void VerifiedProxyBackend::finishCall() { setBusy(false); }
 
 void VerifiedProxyBackend::applyAndStart(QString configJson) {
     // While a lifecycle call is in flight, as the view's disabled buttons say: its busy arrives
@@ -251,11 +240,10 @@ void VerifiedProxyBackend::applyAndStart(QString configJson) {
     }
 
     setConfigJson(configJson);
-    const quint64 call = beginCall(kCallTimeoutMs);
+    beginCall();
     m_logos->verified_proxy_module.configureAsyncResult(
         doc.object().toVariantMap(),
-        [this, call](logos::AsyncResult<LogosResult> r) {
-            if (call != m_call) return;   // past its deadline
+        [this](logos::AsyncResult<LogosResult> r) {
             if (!r.ok())          { finishCall(); setError(describe(r.error));
                                     emit configured(false, describe(r.error)); return; }
             if (!r.value.success) { finishCall(); const QString e = r.value.error.toString();
@@ -282,10 +270,8 @@ void VerifiedProxyBackend::startAfterConfigure() {
     // ASYNC deliberately: start() blocks in the module until the light client
     // initialises (up to its startTimeoutMs, 120s by default). Calling it
     // synchronously would freeze the UI thread for that whole time.
-    const quint64 call = beginCall(kStartTimeoutMs);
     m_logos->verified_proxy_module.startAsyncResult(
-        [this, call](logos::AsyncResult<LogosResult> r) {
-            if (call != m_call) return;   // past its deadline
+        [this](logos::AsyncResult<LogosResult> r) {
             finishCall();
             if (!r.ok())          { setError(describe(r.error));   emit startFinished(false, describe(r.error)); return; }
             if (!r.value.success) { const QString e = r.value.error.toString();
@@ -300,10 +286,9 @@ void VerifiedProxyBackend::startAfterConfigure() {
 
 void VerifiedProxyBackend::stop() {
     if (!m_logos || m_unloading || busy()) return;
-    const quint64 call = beginCall(kStopTimeoutMs);
+    beginCall();
     m_logos->verified_proxy_module.stopAsyncResult(
-        [this, call](logos::AsyncResult<LogosResult> r) {
-            if (call != m_call) return;   // past its deadline
+        [this](logos::AsyncResult<LogosResult> r) {
             finishCall();
             if (!r.ok())          { setError(describe(r.error));   emit stopFinished(false, describe(r.error)); return; }
             if (!r.value.success) { const QString e = r.value.error.toString();

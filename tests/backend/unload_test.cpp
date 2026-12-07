@@ -69,9 +69,12 @@ private slots:
 
     // A failed read is asked again a poll later, but not once the app is unloading.
     void aFailedReadIsNotRetriedAfterTheUnload() {
+        // A new LogosAPI: the replies init()'s backend still has queued go with the old one's
+        // events, rather than reach a backend that is gone.
         m_backend.reset();
-        const int nets = calls("verified_proxy_module.supportedNetworks");
-        const int cfgs = calls("verified_proxy_module.getConfigUnredacted");
+        m_modules.reset();
+        m_api = std::make_unique<LogosAPI>();
+        m_modules = std::make_unique<LogosModules>(m_api.get());
         m_api->failNetworkReads = 1;
         m_api->failConfigReads = 1;
         m_backend = std::make_unique<VerifiedProxyBackend>();
@@ -80,8 +83,8 @@ private slots:
         QTest::qWait(100);  // both reads have failed
         m_backend->_logosCoreAboutToUnload_();
         QTest::qWait(2500);
-        QCOMPARE(calls("verified_proxy_module.supportedNetworks"), nets + 1);
-        QCOMPARE(calls("verified_proxy_module.getConfigUnredacted"), cfgs + 1);
+        QCOMPARE(calls("verified_proxy_module.supportedNetworks"), 1);
+        QCOMPARE(calls("verified_proxy_module.getConfigUnredacted"), 1);
     }
 
     // After the unload the slots and the poll timer call nothing.

@@ -5,7 +5,8 @@
 // makes its own LogosModules from modules().api, so what the fakes record lives in the LogosAPI
 // they share. verified_proxy_module answers supportedNetworks and getConfigUnredacted (failing
 // the first reads the test asks for), status() and configure() where the test asks it to (else a
-// configure() reply waits for replyConfigure()), and takes every other call without answering,
+// configure() reply waits for replyConfigure(); start() and stop() wait for replyStart() and
+// replyStop()), and takes every other call without answering,
 // as beacon_api_module does but for init_defaults(), whose reply waits for replyInitDefaults();
 // intents_module records each respond and answers it, from the event loop or when the test
 // releases it, with the next of the test's answers (taken, once they run out). The answers are
@@ -86,6 +87,16 @@ public:
         r.value.success = success;
         if (!heldConfigures.isEmpty()) heldConfigures.takeFirst()(r);
     }
+    // start()'s and stop()'s replies wait for replyStart() / replyStop(), oldest first.
+    QList<std::function<void(logos::AsyncResult<LogosResult>)>> heldStarts, heldStops;
+    void replyStart(bool success) { reply(heldStarts, success); }
+    void replyStop(bool success) { reply(heldStops, success); }
+    static void reply(QList<std::function<void(logos::AsyncResult<LogosResult>)>>& held, bool success) {
+        logos::AsyncResult<LogosResult> r;
+        r.value.success = success;
+        if (!success) r.value.error = QStringLiteral("the module refused");
+        if (!held.isEmpty()) held.takeFirst()(r);
+    }
     // beacon_api_module.init_defaults()'s replies wait for replyInitDefaults(), oldest first.
     QList<std::function<void(logos::AsyncResult<QString>)>> heldInitDefaults;
     void replyInitDefaults() {
@@ -132,8 +143,14 @@ struct VerifiedProxyModule {
         r.value.success = true;
         QMetaObject::invokeMethod(&api->events, [cb, r] { cb(r); }, Qt::QueuedConnection);
     }
-    template <typename... A> void startAsyncResult(A&&...) { api->calls << "verified_proxy_module.start"; }
-    template <typename... A> void stopAsyncResult(A&&...) { api->calls << "verified_proxy_module.stop"; }
+    template <typename Cb, typename... A> void startAsyncResult(Cb cb, A&&...) {
+        api->calls << "verified_proxy_module.start";
+        api->heldStarts.append(cb);
+    }
+    template <typename Cb, typename... A> void stopAsyncResult(Cb cb, A&&...) {
+        api->calls << "verified_proxy_module.stop";
+        api->heldStops.append(cb);
+    }
     template <typename... A> void fetchFinalizedRootAsyncResult(A&&...) { api->calls << "verified_proxy_module.fetchFinalizedRoot"; }
     template <typename... A> void rpcAsyncResult(A&&...) { api->calls << "verified_proxy_module.rpc"; }
 };

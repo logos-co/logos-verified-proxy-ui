@@ -64,22 +64,20 @@ private:
     void loadConfig();
     /// configRead once both the network table and the stored config have been read.
     void updateConfigRead();
-    /// Sets busy for a lifecycle call (configure, start or stop) and returns its ticket. busy
-    /// holds until that call's own reply (finishCall) or its deadline: its timeout plus slack.
-    quint64 beginCall(int timeoutMs);
+    /// busy for a lifecycle call (configure, start or stop), until that call's own reply.
+    void beginCall();
     void finishCall();
 
     LogosModules* m_logos = nullptr;
     QTimer* m_pollTimer = nullptr;
-    /// The lifecycle call in flight; a reply or a deadline with another ticket is stale.
-    quint64 m_call = 0;
 
     // Liveness watchdog: elapsed time since the last ANSWERED status(), because
     // an unanswered call is not the same as a failed one. When the module went
     // away mid-start, neither the 5s status timeout nor the 150s start timeout
     // ever fired — the callbacks were simply never invoked — so `busy` latched
-    // true and disabled Configure, Start, Stop and Send all at once. That latch
-    // is now the lifecycle call's deadline's to end (beginCall()), not this.
+    // true and disabled Configure, Start, Stop and Send all at once. busy is now
+    // the lifecycle call's own reply's to end (beginCall()), not this: the SDK
+    // since answers every call once, with its reply, a timeout, or as abandoned.
     //
     // Scope, measured: this covers a module that stops ANSWERING while this
     // backend lives. It does NOT cover a module process CRASH, because
