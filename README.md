@@ -71,12 +71,19 @@ the URL then appears in the header and via `localEndpoint()`.
 ## Intents
 
 The app **provides** `evm.verified_routing.operate`, a hand-off: being brought
-here is the request, so it is answered at once. Through `intents_module` the
-backend answers it (`VerifiedProxyBackend::deliver`). Until 0.5 the view also
-answers it on Basecamp's QML intent path, which apps' views ask on:
-`eth_rpc_ui` does. `tests/intents.mjs` asks from another app's backend,
-`tests/fixtures/verified_routing_requester`, which `nix run .#ui-tests` installs
-beside this app.
+here is the request, so it is answered at once. Only the backend answers it,
+when `intents_module` delivers it (`VerifiedProxyBackend::deliver`). The view
+doesn't answer on Basecamp's QML intent path, so an app that asks from its view
+(`logos.request`) gets no answer: ask from your backend. CI fails if the view
+asks or answers an intent itself. The answer is sent once: if the call fails, or
+`intents_module` refuses it because it no longer holds the delivery, the backend
+logs it and doesn't send it again. A request that comes as the app unloads is
+answered `failed`, and the unload waits until `intents_module` has replied to
+every answer, or the call has timed out; once it is done, a request is refused,
+as the host may tear the backend down before an answer could go out. Once the
+app unloads the backend starts nothing new. `tests/intents.mjs` asks from another app's
+backend, `tests/fixtures/verified_routing_requester`, which `nix run .#ui-tests`
+installs beside this app.
 
 ## UI tests
 
@@ -85,11 +92,15 @@ module (`backend-module.mjs`), `evm.verified_routing.operate` goes through
 `intents_module` (`intents.mjs`), and at a phone's width nothing on the page
 passes the view's edge, and every dropdown is a sheet (`narrow-width.mjs`). The
 `intent-provider` check builds the backend and checks that it takes
-`intents_module`'s deliveries:
+`intents_module`'s deliveries. `backend-tests` (`tests/backend`, in CI) builds
+`VerifiedProxyBackend` against fakes of the SDK the builder generates and drives
+`deliver()`, with `intents_module` taking, failing and refusing the answer, and
+unloads with answers still out, after which nothing new starts:
 
 ```bash
 nix run .#ui-tests
 nix build .#checks.aarch64-darwin.intent-provider
+nix build .#checks.aarch64-darwin.backend-tests
 ```
 
 ## Pre-flight checks

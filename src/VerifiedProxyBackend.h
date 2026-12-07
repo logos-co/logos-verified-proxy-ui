@@ -49,8 +49,11 @@ public:
 
 protected:
     void onContextReady() override;
+    LogosShutdown aboutToUnload() override;
 
 private:
+    void answer(const QString& dispatch, bool ok, const QString& error, int timeoutMs);
+    void answered();
     void setError(const QString& message);
     void log(const QString& line);
     /// Pulls status() and republishes it onto the READONLY properties.
@@ -74,4 +77,11 @@ private:
     // crashing — see the one-thread-per-lifetime fix in proxy_runtime.
     QElapsedTimer m_sinceGoodPoll;
     bool m_declaredUnreachable = false;
+
+    /// Deliveries taken whose answer intents_module hasn't replied to, or whose call hasn't
+    /// failed, yet: the unload waits for them.
+    int m_answering = 0;
+    bool m_unloading = false;    ///< aboutToUnload() ran: nothing new starts, a delivery is answered failed
+    bool m_unloadWaits = false;  ///< it returned Asynchronous and unloadFinished() hasn't run
+    bool m_unloadDone = false;   ///< it returned Synchronous or unloadFinished() ran: deliveries are refused
 };
