@@ -35,7 +35,7 @@ jobs:
         run: nix build -L .#lgx
 
   backend:
-    name: backend tests (deliver() against a fake intents_module)
+    name: backend tests (tests/backend, against fake modules)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -64,8 +64,10 @@ Rectangle {
         // `network` in its config, and the module refuses to reconfigure while
         // running. So the whole configuration section is read-only while it is
         // live — leaving fields editable would let an operator change a value
-        // that silently does not take effect.
-        readonly property bool locked: ready && (backend.busy || backend.running)
+        // that silently does not take effect. It is also read-only until the
+        // stored config has been read, which then replaces what is in the form.
+        readonly property bool configUnread: ready && !backend.configRead
+        readonly property bool locked: ready && (backend.busy || backend.running || configUnread)
 
         // Wallet and Uniswap require a recently verified head, not merely a
         // running proxy. Compare timestamps from one status snapshot so local
@@ -317,9 +319,11 @@ Rectangle {
                             onClicked: d.backend.stop()
                         },
                         LogosButton {
+                            objectName: "startButton"
                             text: "Start"
                             variant: LogosButton.Variant.Primary
-                            enabled: d.ready && !d.backend.busy && !d.backend.running
+                            // Not before the stored config is read: Start stores the form.
+                            enabled: d.ready && !d.backend.busy && !d.backend.running && d.backend.configRead
                                      && rootField.text.trim() !== ""
                                      && (d.beaconFromModule || beaconField.text.trim() !== "")
                                      && execField.text.trim() !== ""
@@ -332,10 +336,12 @@ Rectangle {
                         LogosText { text: "Configuration"; font.weight: Theme.typography.weightBold }
                         meta: [
                             LogosText {
+                                objectName: "configLockedNote"
                                 visible: d.locked
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
-                                text: "— read-only while running; press Stop to change it"
+                                text: d.configUnread ? "— reading the stored configuration; Start waits for it"
+                                                     : "— read-only while running; press Stop to change it"
                                 color: Theme.palette.textTertiary
                                 font.pixelSize: Theme.typography.secondaryText
                             }

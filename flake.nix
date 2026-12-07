@@ -82,9 +82,11 @@
           touch $out
         '';
 
-      # tests/backend: deliver() through VerifiedProxyBackend itself, against fakes of the SDK the
-      # builder generates, so intents_module can fail or refuse the answer, and the unload
-      # waiting for the answers and starting nothing new.
+      # tests/backend: VerifiedProxyBackend itself against fakes of the SDK the builder generates:
+      # deliver(), with intents_module failing or refusing the answer, the unload waiting for the
+      # answers and starting nothing new, the lifecycle slots called again before the module
+      # answers or after a failed poll, a stop that is never answered, and network-table and
+      # stored-config reads that fail before one succeeds.
       backendTests = system:
         let pkgs = logos-module-builder.inputs.nixpkgs.legacyPackages.${system};
         in pkgs.stdenv.mkDerivation {
@@ -95,7 +97,7 @@
           dontWrapQtApps = true;
           cmakeDir = "../tests/backend";
           doCheck = true;
-          checkPhase = "./deliver_test && ./unload_test";
+          checkPhase = "./config_test && ./deliver_test && ./lifecycle_test && ./networks_test && ./unload_test";
           installPhase = "touch $out";
         };
     in

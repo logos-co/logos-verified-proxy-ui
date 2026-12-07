@@ -1,5 +1,6 @@
 // Once the app unloads, the backend starts nothing new: no status poll, no module call from a
-// slot, not the start a configure goes on to, and not the header fetch init_defaults goes on to.
+// slot, not the start a configure goes on to, not the header fetch init_defaults goes on to, and
+// not the network-table or stored-config read a failed one would retry.
 
 #include "VerifiedProxyBackend.h"
 #include "logos_sdk.h"
@@ -45,6 +46,7 @@ private slots:
     // The configuration is stored when the reply comes, but the app is going: the proxy isn't
     // started, and that is logged.
     void aConfigureOutstandingAtUnloadStartsNothing() {
+        QTRY_VERIFY(m_backend->configRead());
         m_backend->applyAndStart(QStringLiteral(R"({"network":"sepolia"})"));
         QCOMPARE(calls("verified_proxy_module.configure"), 1);
         m_backend->_logosCoreAboutToUnload_();
@@ -63,6 +65,23 @@ private slots:
         m_api->replyInitDefaults();
         QTest::qWait(100);
         QCOMPARE(calls("beacon_api_module.finalized_header"), 0);
+    }
+
+    // A failed read is asked again a poll later, but not once the app is unloading.
+    void aFailedReadIsNotRetriedAfterTheUnload() {
+        m_backend.reset();
+        const int nets = calls("verified_proxy_module.supportedNetworks");
+        const int cfgs = calls("verified_proxy_module.getConfigUnredacted");
+        m_api->failNetworkReads = 1;
+        m_api->failConfigReads = 1;
+        m_backend = std::make_unique<VerifiedProxyBackend>();
+        m_backend->_logosCoreSetLogosModulesPtr_(m_modules.get());
+        m_backend->_logosCoreSetContext_({}, {}, {});
+        QTest::qWait(100);  // both reads have failed
+        m_backend->_logosCoreAboutToUnload_();
+        QTest::qWait(2500);
+        QCOMPARE(calls("verified_proxy_module.supportedNetworks"), nets + 1);
+        QCOMPARE(calls("verified_proxy_module.getConfigUnredacted"), cfgs + 1);
     }
 
     // After the unload the slots and the poll timer call nothing.

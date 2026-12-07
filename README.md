@@ -51,7 +51,9 @@ default, uses the providers enabled there for the chain, read when the proxy
 starts and shown while it runs; **custom URL** uses the one URL you type. Set the
 execution URL, press **Fetch finalized** to pull a trusted block root (from
 beacon_api_module's https providers, or from the custom URL), then press
-**Start**. The panel shows state, chain id, head block,
+**Start**. The form comes back as it was last applied, from the config the
+module stores; until that has been read the form is read-only and Start waits,
+since Start stores the form. The panel shows state, chain id, head block,
 and the time since that head was verified, with the raw `status()` payload behind
 a toggle. When a running proxy has no head after 30 seconds, its head is over
 60 seconds old, or keep-alive is off, the panel shows a warning consistent with
@@ -95,7 +97,13 @@ passes the view's edge, and every dropdown is a sheet (`narrow-width.mjs`). The
 `intents_module`'s deliveries. `backend-tests` (`tests/backend`, in CI) builds
 `VerifiedProxyBackend` against fakes of the SDK the builder generates and drives
 `deliver()`, with `intents_module` taking, failing and refusing the answer, and
-unloads with answers still out, after which nothing new starts:
+unloads with answers still out, after which nothing new starts. It also calls
+Start and Stop again before the module answers: a lifecycle call in flight
+refuses another, as the view's disabled buttons do, until its own reply or its
+deadline (its timeout plus a second), not a failed status poll or the watchdog.
+It also fails the first reads of the network table and of the stored config,
+which the backend asks for again until one succeeds; Start waits for the stored
+config:
 
 ```bash
 nix run .#ui-tests

@@ -3,11 +3,14 @@
 // The logos_sdk.h logos-module-builder generates for verified_proxy_ui_backend, faked: the calls
 // VerifiedProxyBackend makes, with the generated signatures (`nix build .#generate`). The backend
 // makes its own LogosModules from modules().api, so what the fakes record lives in the LogosAPI
-// they share. verified_proxy_module and beacon_api_module take every call and never answer, but
-// for configure(), whose reply waits for replyConfigure(); intents_module records each respond
-// and answers it, from the event loop or when the test releases it, with the next of the test's
-// answers (taken, once they run out). The answers are posted to the LogosAPI's `events`, so those
-// still pending when a test ends go with it rather than reach the next test's backend.
+// they share. verified_proxy_module answers supportedNetworks and getConfigUnredacted (failing
+// the first reads the test asks for), status() and configure() where the test asks it to (else a
+// configure() reply waits for replyConfigure()), and takes every other call without answering,
+// as beacon_api_module does but for init_defaults(), whose reply waits for replyInitDefaults();
+// intents_module records each respond and answers it, from the event loop or when the test
+// releases it, with the next of the test's answers (taken, once they run out). The answers are
+// posted to the LogosAPI's `events`, so those still pending when a test ends go with it rather
+// than reach the next test's backend.
 
 #include <QCoreApplication>
 #include <QList>
@@ -65,13 +68,18 @@ public:
     QList<Answer> intentsAnswers;  // for the next responds, in order
     QList<Respond> responds;
     QStringList calls;             // the modules' calls, "<module>.<method>"
+    int failNetworkReads = 0;      // supportedNetworks fails this many reads, then answers
+    int failConfigReads = 0;       // getConfigUnredacted fails this many reads, then answers
+    QVariantMap storedConfig;      // ...with this: {} when nothing is stored
+    bool failStatus = false;       // status() answers an error; otherwise it never answers
+    bool answerConfigure = false;  // configure() succeeds; otherwise its reply waits, as below
     // While holdResponds, intents_module's replies wait for releaseRespond(), oldest first.
     bool holdResponds = false;
     QList<std::function<void()>> heldResponds;
     void releaseRespond() {
         if (!heldResponds.isEmpty()) heldResponds.takeFirst()();
     }
-    // configure()'s replies wait for replyConfigure(), oldest first.
+    // configure()'s replies, unless answerConfigure, wait for replyConfigure(), oldest first.
     QList<std::function<void(logos::AsyncResult<LogosResult>)>> heldConfigures;
     void replyConfigure(bool success) {
         logos::AsyncResult<LogosResult> r;
@@ -88,12 +96,41 @@ public:
 
 struct VerifiedProxyModule {
     LogosAPI* api;
-    template <typename... A> void supportedNetworksAsyncResult(A&&...) {}
-    template <typename... A> void getConfigUnredactedAsyncResult(A&&...) {}
-    template <typename... A> void statusAsyncResult(A&&...) { api->calls << "verified_proxy_module.status"; }
+    template <typename Cb, typename... A> void supportedNetworksAsyncResult(Cb cb, A&&...) {
+        api->calls << "verified_proxy_module.supportedNetworks";
+        logos::AsyncResult<QVariantList> r;
+        if (api->failNetworkReads > 0) {
+            --api->failNetworkReads;
+            r.error = {"call_failed", "auth token not recognized", "verified_proxy_module"};
+        } else {
+            r.value = {QVariantMap{{QStringLiteral("name"), QStringLiteral("sepolia")}}};
+        }
+        QMetaObject::invokeMethod(&api->events, [cb, r] { cb(r); }, Qt::QueuedConnection);
+    }
+    template <typename Cb, typename... A> void getConfigUnredactedAsyncResult(Cb cb, A&&...) {
+        api->calls << "verified_proxy_module.getConfigUnredacted";
+        logos::AsyncResult<QVariantMap> r;
+        if (api->failConfigReads > 0) {
+            --api->failConfigReads;
+            r.error = {"call_failed", "auth token not recognized", "verified_proxy_module"};
+        } else {
+            r.value = api->storedConfig;
+        }
+        QMetaObject::invokeMethod(&api->events, [cb, r] { cb(r); }, Qt::QueuedConnection);
+    }
+    template <typename Cb, typename... A> void statusAsyncResult(Cb cb, A&&...) {
+        api->calls << "verified_proxy_module.status";
+        if (!api->failStatus) return;
+        logos::AsyncResult<QVariantMap> r;
+        r.error = {"call_failed", "timed out", "verified_proxy_module"};
+        QMetaObject::invokeMethod(&api->events, [cb, r] { cb(r); }, Qt::QueuedConnection);
+    }
     template <typename Cb, typename... A> void configureAsyncResult(const QVariantMap&, Cb cb, A&&...) {
         api->calls << "verified_proxy_module.configure";
-        api->heldConfigures.append(cb);
+        if (!api->answerConfigure) { api->heldConfigures.append(cb); return; }
+        logos::AsyncResult<LogosResult> r;
+        r.value.success = true;
+        QMetaObject::invokeMethod(&api->events, [cb, r] { cb(r); }, Qt::QueuedConnection);
     }
     template <typename... A> void startAsyncResult(A&&...) { api->calls << "verified_proxy_module.start"; }
     template <typename... A> void stopAsyncResult(A&&...) { api->calls << "verified_proxy_module.stop"; }

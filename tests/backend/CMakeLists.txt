@@ -16,7 +16,7 @@ qt6_add_repc_sources(backend ../../src/VerifiedProxyBackend.rep)
 target_include_directories(backend BEFORE PUBLIC fakes ../../src ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(backend PUBLIC Qt6::Core Qt6::RemoteObjects)
 
-foreach(test deliver_test unload_test)
+foreach(test config_test deliver_test lifecycle_test networks_test unload_test)
     add_executable(${test} ${test}.cpp)
     target_link_libraries(${test} PRIVATE backend Qt6::Test)
 endforeach()

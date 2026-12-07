@@ -24,6 +24,10 @@ constexpr int kStatusTimeoutMs = 5000;    // status() never touches the proxy th
 // m_sinceGoodPoll for what this does and does not cover.
 constexpr int kUnreachableMs = 15000;
 
+// A lifecycle call whose reply hasn't come by its own timeout plus this is given up on, so a call
+// the transport lost can't hold busy for good.
+constexpr int kDeadlineSlackMs = 1000;
+
 
 constexpr int kPollIntervalMs = 2000;
 
@@ -51,6 +55,7 @@ VerifiedProxyBackend::VerifiedProxyBackend(QObject* parent)
     setState(QStringLiteral("uninitialized"));
     setRunning(false);
     setBusy(false);
+    setConfigRead(false);
     setChainId(0);
 }
 
@@ -60,34 +65,8 @@ void VerifiedProxyBackend::onContextReady() {
     // captured reference would dangle.
     m_logos = new LogosModules(modules().api);
 
-    // Fetch the network table once. It is static for the module's lifetime, so
-    // there is nothing to re-poll.
-    m_logos->verified_proxy_module.supportedNetworksAsyncResult(
-        [this](logos::AsyncResult<QVariantList> r) {
-            if (!r.ok()) {
-                log(QStringLiteral("could not read the module's network list: ")
-                    + describe(r.error));
-                return;
-            }
-            setNetworksJson(QString::fromUtf8(
-                QJsonDocument(QJsonArray::fromVariantList(r.value)).toJson(QJsonDocument::Compact)));
-        },
-        Timeout(kCallTimeoutMs));
-
-    // Restore the last applied config from THE MODULE, which persists it to
-    // its own instance directory and reloads it on load. Asking the module
-    // rather than keeping a second copy here means one source of truth, and
-    // means a config applied from the CLI shows up in this form too.
-    //
-    // getConfigUnredacted() rather than getConfig(): the redacted view masks
-    // provider URLs, which cannot repopulate a field.
-    m_logos->verified_proxy_module.getConfigUnredactedAsyncResult(
-        [this](logos::AsyncResult<QVariantMap> r) {
-            if (!r.ok() || r.value.isEmpty()) return;   // nothing stored yet
-            setConfigJson(QString::fromUtf8(
-                QJsonDocument(QJsonObject::fromVariantMap(r.value)).toJson(QJsonDocument::Compact)));
-        },
-        Timeout(kCallTimeoutMs));
+    loadNetworks();
+    loadConfig();
 
     m_sinceGoodPoll.start();
     m_pollTimer = new QTimer(this);
@@ -96,6 +75,61 @@ void VerifiedProxyBackend::onContextReady() {
     m_pollTimer->start();
 
     pollStatus();   // don't make the panel wait a full interval to show anything
+}
+
+// The network table is static for the module's lifetime, so it is read until one
+// read succeeds, and not polled after. A read can fail while the backend comes up,
+// and the network selector is built from it.
+void VerifiedProxyBackend::loadNetworks() {
+    if (m_unloading) return;
+    m_logos->verified_proxy_module.supportedNetworksAsyncResult(
+        [this](logos::AsyncResult<QVariantList> r) {
+            if (!r.ok()) {
+                if (!m_networksUnread)
+                    log(QStringLiteral("could not read the module's network list: ")
+                        + describe(r.error));
+                m_networksUnread = true;
+                QTimer::singleShot(kPollIntervalMs, this, [this] { loadNetworks(); });
+                return;
+            }
+            m_networksUnread = false;
+            setNetworksJson(QString::fromUtf8(
+                QJsonDocument(QJsonArray::fromVariantList(r.value)).toJson(QJsonDocument::Compact)));
+        },
+        Timeout(kCallTimeoutMs));
+}
+
+// Restore the last applied config from THE MODULE, which persists it to
+// its own instance directory and reloads it on load. Asking the module
+// rather than keeping a second copy here means one source of truth, and
+// means a config applied from the CLI shows up in this form too.
+//
+// getConfigUnredacted() rather than getConfig(): the redacted view masks
+// provider URLs, which cannot repopulate a field.
+//
+// A read can fail while the backend comes up, as the network table's can, and
+// until one succeeds the form holds defaults that Start would store over the
+// operator's config. So it is read until one succeeds, the failure logged once,
+// and applyAndStart() waits for it (configRead).
+void VerifiedProxyBackend::loadConfig() {
+    if (m_unloading) return;
+    m_logos->verified_proxy_module.getConfigUnredactedAsyncResult(
+        [this](logos::AsyncResult<QVariantMap> r) {
+            if (!r.ok()) {
+                if (!m_configUnread)
+                    log(QStringLiteral("could not read the module's stored configuration: ")
+                        + describe(r.error));
+                m_configUnread = true;
+                QTimer::singleShot(kPollIntervalMs, this, [this] { loadConfig(); });
+                return;
+            }
+            m_configUnread = false;
+            if (!r.value.isEmpty())   // empty: nothing stored yet
+                setConfigJson(QString::fromUtf8(
+                    QJsonDocument(QJsonObject::fromVariantMap(r.value)).toJson(QJsonDocument::Compact)));
+            setConfigRead(true);
+        },
+        Timeout(kCallTimeoutMs));
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -118,10 +152,8 @@ void VerifiedProxyBackend::pollStatus() {
         m_declaredUnreachable = true;
         setState(QStringLiteral("unavailable"));
         setRunning(false);
-        // Clearing busy is the point: a lifecycle call cannot still be in
-        // flight to a module that is not answering, and leaving it set
-        // disables Configure, Start, Stop and Send all at once.
-        setBusy(false);
+        // busy stays: a start may still be running in the module (up to 120s),
+        // and a second one must not go out. The call's own deadline ends it.
         setError(QStringLiteral(
             "the module is not responding — it may have crashed. "
             "Check the host log, then reload the app."));
@@ -131,10 +163,10 @@ void VerifiedProxyBackend::pollStatus() {
         [this](logos::AsyncResult<QVariantMap> r) {
             if (!r.ok()) {
                 // Don't spam lastError from a background poll — the module may
-                // simply not be loaded yet. Reflect it in `state` instead.
+                // simply not be loaded yet. Reflect it in `state` instead. busy
+                // is the lifecycle call's to clear, by its reply or its deadline.
                 setState(QStringLiteral("unavailable"));
                 setRunning(false);
-                setBusy(false);
                 return;
             }
             m_sinceGoodPoll.restart();
@@ -167,8 +199,28 @@ void VerifiedProxyBackend::refreshStatus() { pollStatus(); }
 
 // ── lifecycle ───────────────────────────────────────────────────────────────
 
+quint64 VerifiedProxyBackend::beginCall(int timeoutMs) {
+    setBusy(true);
+    const quint64 call = ++m_call;
+    QTimer::singleShot(timeoutMs + kDeadlineSlackMs, this, [this, call] {
+        if (call != m_call) return;   // answered, or the next call of one operation took over
+        finishCall();                 // a reply that still comes is stale
+        setError(QStringLiteral("the module did not answer in time"));
+        pollStatus();
+    });
+    return call;
+}
+
+void VerifiedProxyBackend::finishCall() {
+    ++m_call;
+    setBusy(false);
+}
+
 void VerifiedProxyBackend::applyAndStart(QString configJson) {
-    if (!m_logos || m_unloading) return;
+    // While a lifecycle call is in flight, as the view's disabled buttons say: its busy arrives
+    // after the click that set it, so a double click reaches here twice. Nor before the stored
+    // config is read: the form then holds defaults, which would replace it.
+    if (!m_logos || m_unloading || busy() || !configRead()) return;
 
     QJsonParseError perr{};
     const QJsonDocument doc = QJsonDocument::fromJson(configJson.toUtf8(), &perr);
@@ -182,19 +234,20 @@ void VerifiedProxyBackend::applyAndStart(QString configJson) {
     }
 
     setConfigJson(configJson);
-    setBusy(true);
+    const quint64 call = beginCall(kCallTimeoutMs);
     m_logos->verified_proxy_module.configureAsyncResult(
         doc.object().toVariantMap(),
-        [this](logos::AsyncResult<LogosResult> r) {
-            if (!r.ok())          { setBusy(false); setError(describe(r.error));
+        [this, call](logos::AsyncResult<LogosResult> r) {
+            if (call != m_call) return;   // past its deadline
+            if (!r.ok())          { finishCall(); setError(describe(r.error));
                                     emit configured(false, describe(r.error)); return; }
-            if (!r.value.success) { setBusy(false); const QString e = r.value.error.toString();
+            if (!r.value.success) { finishCall(); const QString e = r.value.error.toString();
                                     setError(e);    emit configured(false, e); return; }
             setError({});
             // No local copy to keep: configure() persisted it module-side.
             emit configured(true, {});
             if (m_unloading) {
-                setBusy(false);
+                finishCall();
                 qWarning().noquote() << "verified_proxy_ui: unloading, so the proxy isn't started after its configuration";
                 return;
             }
@@ -212,9 +265,11 @@ void VerifiedProxyBackend::startAfterConfigure() {
     // ASYNC deliberately: start() blocks in the module until the light client
     // initialises (up to its startTimeoutMs, 120s by default). Calling it
     // synchronously would freeze the UI thread for that whole time.
+    const quint64 call = beginCall(kStartTimeoutMs);
     m_logos->verified_proxy_module.startAsyncResult(
-        [this](logos::AsyncResult<LogosResult> r) {
-            setBusy(false);
+        [this, call](logos::AsyncResult<LogosResult> r) {
+            if (call != m_call) return;   // past its deadline
+            finishCall();
             if (!r.ok())          { setError(describe(r.error));   emit startFinished(false, describe(r.error)); return; }
             if (!r.value.success) { const QString e = r.value.error.toString();
                                     setError(e);                    emit startFinished(false, e); return; }
@@ -227,11 +282,12 @@ void VerifiedProxyBackend::startAfterConfigure() {
 }
 
 void VerifiedProxyBackend::stop() {
-    if (!m_logos || m_unloading) return;
-    setBusy(true);
+    if (!m_logos || m_unloading || busy()) return;
+    const quint64 call = beginCall(kStopTimeoutMs);
     m_logos->verified_proxy_module.stopAsyncResult(
-        [this](logos::AsyncResult<LogosResult> r) {
-            setBusy(false);
+        [this, call](logos::AsyncResult<LogosResult> r) {
+            if (call != m_call) return;   // past its deadline
+            finishCall();
             if (!r.ok())          { setError(describe(r.error));   emit stopFinished(false, describe(r.error)); return; }
             if (!r.value.success) { const QString e = r.value.error.toString();
                                     setError(e);                    emit stopFinished(false, e); return; }
