@@ -1,7 +1,7 @@
 {
   "name": "verified_proxy_ui",
   "display_name": "Verified Proxy",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "ui_qml",
   "interface": "universal",
   "category": "wallet",
